@@ -198,7 +198,7 @@ def test_gemini_llm_provider_parses_structured_json(monkeypatch) -> None:
             }
 
     monkeypatch.setattr(httpx.Client, "post", lambda self, url, headers, json: FakeResponse())
-    cfg = Settings(llm_provider="gemini", gemini_api_key="test-gemini-key", llm_model="gemini-2.5-flash")
+    cfg = Settings(llm_provider="gemini", gemini_api_key="test-gemini-key", llm_model="gemini-3.5-flash-lite")
     provider = get_llm_provider(cfg)
     assert isinstance(provider, GeminiLLMProvider)
 
@@ -207,3 +207,72 @@ def test_gemini_llm_provider_parses_structured_json(monkeypatch) -> None:
     assert "5-minute RPO" in out.answer
     assert out.total_tokens == 140
     assert out.raw_citations[0]["chunk_id"] == str(chunk_id)
+
+
+def test_gemini_llm_provider_falls_back_on_404_and_skips_thought_parts(monkeypatch) -> None:
+    import httpx
+
+    from app.services.generation import GeminiLLMProvider
+
+    chunk_id = uuid4()
+    doc_id = uuid4()
+    chunks = [
+        RetrievedChunk(
+            chunk_id=chunk_id,
+            document_id=doc_id,
+            filename="cloud.pdf",
+            page_number=2,
+            chunk_index=0,
+            content="PostgreSQL PITR achieves 5-minute RPO.",
+        )
+    ]
+    seen_urls: list[str] = []
+
+    class FakeResponse:
+        def __init__(self, status_code: int, body: dict) -> None:
+            self.status_code = status_code
+            self._body = body
+            self.request = httpx.Request("POST", "https://example.com")
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError("err", request=self.request, response=self)
+
+        def json(self) -> dict:
+            return self._body
+
+    def fake_post(self, url: str, headers: dict, json: dict) -> FakeResponse:
+        seen_urls.append(url)
+        if "gemini-2.5-flash" in url:
+            return FakeResponse(404, {"error": {"code": 404}})
+        import json as std_json
+
+        payload = {
+            "status": "answered",
+            "answer": "5-minute RPO.",
+            "citations": [
+                {"chunk_id": str(chunk_id), "quoted_text": "PostgreSQL PITR achieves 5-minute RPO."}
+            ],
+        }
+        return FakeResponse(
+            200,
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "internal thought"},
+                                {"text": std_json.dumps(payload)},
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    provider = GeminiLLMProvider(api_key="test-key", model="gemini-2.5-flash")
+    out = provider.generate("What is the RPO?", chunks)
+    assert out.model_identifier == "gemini-3.5-flash-lite"
+    assert len(seen_urls) == 2
+    assert out.answer == "5-minute RPO."

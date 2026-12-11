@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     llm_provider: str = "local_extractive"
     llm_api_key: str = ""
     llm_base_url: str = ""
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     llm_temperature: float = 0.0
     llm_max_tokens: int = 800
     llm_timeout_seconds: float = 30.0

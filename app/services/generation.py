@@ -212,13 +212,15 @@ class OpenAILLMProvider(LLMProvider):
 class GeminiLLMProvider(LLMProvider):
     """Google Gemini native generateContent provider with structured JSON output and retries."""
 
+    DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         base_url: str = "",
         temperature: float = 0.0,
-        max_tokens: int = 800,
+        max_tokens: int = 1200,
         timeout_seconds: float = 30.0,
         max_retries: int = 2,
     ) -> None:
@@ -231,6 +233,16 @@ class GeminiLLMProvider(LLMProvider):
         self.max_tokens = max_tokens
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
+
+    @staticmethod
+    def _extract_json_text(body: dict[str, Any]) -> str:
+        parts = body["candidates"][0]["content"]["parts"]
+        text_parts = [str(p["text"]) for p in parts if not p.get("thought") and p.get("text")]
+        raw = text_parts[-1] if text_parts else str(parts[0]["text"])
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
+        return cleaned
 
     def generate(
         self,
@@ -249,7 +261,6 @@ class GeminiLLMProvider(LLMProvider):
         context_text, _ = build_context(chunks, max_context_tokens=max_context_tokens)
         user_prompt = f"{context_text}\n\nQuestion: {question}"
 
-        url = f"{self.base_url}/models/{self.model}:generateContent"
         headers = {
             "x-goog-api-key": self.api_key,
             "Content-Type": "application/json",
@@ -259,16 +270,21 @@ class GeminiLLMProvider(LLMProvider):
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": self.temperature,
-                "maxOutputTokens": self.max_tokens,
+                "maxOutputTokens": max(self.max_tokens, 1024),
                 "responseMimeType": "application/json",
             },
         }
 
+        active_model = self.model
         last_exc: Exception | None = None
-        for attempt in range(self.max_retries + 1):
+        for attempt in range(self.max_retries + 2):
+            url = f"{self.base_url}/models/{active_model}:generateContent"
             try:
                 with httpx.Client(timeout=self.timeout_seconds) as client:
                     response = client.post(url, headers=headers, json=payload)
+                if response.status_code == 404 and active_model != self.DEFAULT_FALLBACK_MODEL:
+                    active_model = self.DEFAULT_FALLBACK_MODEL
+                    continue
                 if response.status_code >= 500 or response.status_code == 429:
                     raise httpx.HTTPStatusError(
                         f"Upstream status {response.status_code}",
@@ -277,7 +293,7 @@ class GeminiLLMProvider(LLMProvider):
                     )
                 response.raise_for_status()
                 body = response.json()
-                raw_content = body["candidates"][0]["content"]["parts"][0]["text"]
+                raw_content = self._extract_json_text(body)
                 parsed = json.loads(raw_content)
                 usage = body.get("usageMetadata") or {}
 
@@ -293,7 +309,7 @@ class GeminiLLMProvider(LLMProvider):
                     status=gen_status,
                     answer=answer,
                     raw_citations=raw_citations,
-                    model_identifier=self.model,
+                    model_identifier=active_model,
                     prompt_tokens=usage.get("promptTokenCount"),
                     completion_tokens=usage.get("candidatesTokenCount"),
                     total_tokens=usage.get("totalTokenCount"),
@@ -479,7 +495,7 @@ def get_llm_provider(settings: Settings) -> LLMProvider:
     if provider_name in ("gemini", "google"):
         return GeminiLLMProvider(
             api_key=settings.llm_api_key or settings.gemini_api_key,
-            model=settings.llm_model or "gemini-2.5-flash",
+            model=settings.llm_model or "gemini-3.5-flash-lite",
             base_url=settings.llm_base_url,
             temperature=settings.llm_temperature,
             max_tokens=settings.llm_max_tokens,
