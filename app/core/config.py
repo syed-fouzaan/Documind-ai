@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     llm_provider: str = "local_extractive"
     llm_api_key: str = ""
     llm_base_url: str = ""
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = "gemini-2.5-flash"
     llm_temperature: float = 0.0
     llm_max_tokens: int = 800
     llm_timeout_seconds: float = 30.0
@@ -48,10 +48,13 @@ class Settings(BaseSettings):
     embedding_provider: str = "local_hash"
     embedding_api_key: str = ""
     embedding_base_url: str = ""
-    embedding_model: str = "text-embedding-3-small"
+    embedding_model: str = "gemini-embedding-001"
     embedding_dimension: int = Field(default=384, ge=8)
     embedding_timeout_seconds: float = 30.0
     embedding_max_retries: int = 2
+
+    # Optional unified Google Gemini API key fallback
+    gemini_api_key: str = ""
 
     # Chunking
     chunk_size: int = Field(default=512, ge=32)

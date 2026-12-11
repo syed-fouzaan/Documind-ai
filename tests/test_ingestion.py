@@ -107,3 +107,42 @@ def test_failed_ingestion_marks_failed_and_leaves_no_partial_chunks(
             content=blank_pdf,
             settings=test_settings,
         )
+
+
+def test_gemini_embedding_provider_parses_batch_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from app.services.embeddings import GeminiEmbeddingProvider, get_embedding_provider
+
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"embeddings": [{"values": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]}]}
+
+    def fake_post(self, url: str, headers: dict, json: dict) -> FakeResponse:
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return FakeResponse()
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    cfg = Settings(
+        embedding_provider="gemini",
+        gemini_api_key="test-gemini-key",
+        embedding_model="gemini-embedding-001",
+        embedding_dimension=8,
+    )
+    provider = get_embedding_provider(cfg)
+    assert isinstance(provider, GeminiEmbeddingProvider)
+
+    vectors = provider.embed_texts(["hello gemini"])
+    assert len(vectors) == 1
+    assert len(vectors[0]) == 8
+    assert captured["headers"] == {"x-goog-api-key": "test-gemini-key", "Content-Type": "application/json"}
+    assert "batchEmbedContents" in str(captured["url"])

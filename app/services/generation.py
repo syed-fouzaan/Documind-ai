@@ -209,6 +209,110 @@ class OpenAILLMProvider(LLMProvider):
         raise ExternalProviderError("LLM provider request failed after retries.") from last_exc
 
 
+class GeminiLLMProvider(LLMProvider):
+    """Google Gemini native generateContent provider with structured JSON output and retries."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-2.5-flash",
+        base_url: str = "",
+        temperature: float = 0.0,
+        max_tokens: int = 800,
+        timeout_seconds: float = 30.0,
+        max_retries: int = 2,
+    ) -> None:
+        if not api_key:
+            raise ExternalProviderError("Gemini API key is not configured for LLM generation.")
+        self.api_key = api_key
+        self.model = model.removeprefix("models/")
+        self.base_url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self.timeout_seconds = timeout_seconds
+        self.max_retries = max_retries
+
+    def generate(
+        self,
+        question: str,
+        chunks: list[RetrievedChunk],
+        max_context_tokens: int = 3000,
+    ) -> GenerationOutput:
+        if not chunks:
+            return GenerationOutput(
+                status="insufficient_context",
+                answer=INSUFFICIENT_CONTEXT_ANSWER,
+                raw_citations=[],
+                model_identifier=self.model,
+            )
+
+        context_text, _ = build_context(chunks, max_context_tokens=max_context_tokens)
+        user_prompt = f"{context_text}\n\nQuestion: {question}"
+
+        url = f"{self.base_url}/models/{self.model}:generateContent"
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": self.temperature,
+                "maxOutputTokens": self.max_tokens,
+                "responseMimeType": "application/json",
+            },
+        }
+
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                with httpx.Client(timeout=self.timeout_seconds) as client:
+                    response = client.post(url, headers=headers, json=payload)
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise httpx.HTTPStatusError(
+                        f"Upstream status {response.status_code}",
+                        request=response.request,
+                        response=response,
+                    )
+                response.raise_for_status()
+                body = response.json()
+                raw_content = body["candidates"][0]["content"]["parts"][0]["text"]
+                parsed = json.loads(raw_content)
+                usage = body.get("usageMetadata") or {}
+
+                gen_status = parsed.get("status", "answered")
+                if gen_status not in ("answered", "insufficient_context"):
+                    gen_status = "answered"
+                answer = str(parsed.get("answer") or "").strip() or INSUFFICIENT_CONTEXT_ANSWER
+                raw_citations = parsed.get("citations") or []
+                if not isinstance(raw_citations, list):
+                    raw_citations = []
+
+                return GenerationOutput(
+                    status=gen_status,
+                    answer=answer,
+                    raw_citations=raw_citations,
+                    model_identifier=self.model,
+                    prompt_tokens=usage.get("promptTokenCount"),
+                    completion_tokens=usage.get("candidatesTokenCount"),
+                    total_tokens=usage.get("totalTokenCount"),
+                )
+            except (
+                httpx.HTTPError,
+                KeyError,
+                IndexError,
+                ValueError,
+                TypeError,
+                json.JSONDecodeError,
+            ) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    time.sleep(0.5 * (2**attempt))
+
+        raise ExternalProviderError("Gemini LLM provider request failed after retries.") from last_exc
+
+
 class LocalExtractiveLLMProvider(LLMProvider):
     """Deterministic grounded extractive generator for local testing, CI, and reproducible evaluation."""
 
@@ -372,6 +476,16 @@ def get_llm_provider(settings: Settings) -> LLMProvider:
     provider_name = settings.llm_provider.strip().lower()
     if provider_name in ("local_extractive", "local", "mock"):
         return LocalExtractiveLLMProvider()
+    if provider_name in ("gemini", "google"):
+        return GeminiLLMProvider(
+            api_key=settings.llm_api_key or settings.gemini_api_key,
+            model=settings.llm_model or "gemini-2.5-flash",
+            base_url=settings.llm_base_url,
+            temperature=settings.llm_temperature,
+            max_tokens=settings.llm_max_tokens,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
+        )
     if provider_name in ("openai", "openai_compatible"):
         return OpenAILLMProvider(
             api_key=settings.llm_api_key,

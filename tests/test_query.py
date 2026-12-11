@@ -152,3 +152,58 @@ def test_llm_provider_failure_raises_502_error(db_session: Session, test_setting
         raise AssertionError("Expected ExternalProviderError")
     except ExternalProviderError as exc:
         assert exc.status_code == 502
+
+
+def test_gemini_llm_provider_parses_structured_json(monkeypatch) -> None:
+    import json
+
+    import httpx
+
+    from app.services.generation import GeminiLLMProvider, get_llm_provider
+
+    chunk_id = uuid4()
+    doc_id = uuid4()
+    chunks = [
+        RetrievedChunk(
+            chunk_id=chunk_id,
+            document_id=doc_id,
+            filename="cloud.pdf",
+            page_number=2,
+            chunk_index=0,
+            content="PostgreSQL PITR achieves 5-minute RPO.",
+        )
+    ]
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            payload = {
+                "status": "answered",
+                "answer": "PostgreSQL PITR achieves a 5-minute RPO.",
+                "citations": [
+                    {"chunk_id": str(chunk_id), "quoted_text": "PostgreSQL PITR achieves 5-minute RPO."}
+                ],
+            }
+            return {
+                "candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}],
+                "usageMetadata": {
+                    "promptTokenCount": 120,
+                    "candidatesTokenCount": 20,
+                    "totalTokenCount": 140,
+                },
+            }
+
+    monkeypatch.setattr(httpx.Client, "post", lambda self, url, headers, json: FakeResponse())
+    cfg = Settings(llm_provider="gemini", gemini_api_key="test-gemini-key", llm_model="gemini-2.5-flash")
+    provider = get_llm_provider(cfg)
+    assert isinstance(provider, GeminiLLMProvider)
+
+    out = provider.generate("What is the RPO?", chunks)
+    assert out.status == "answered"
+    assert "5-minute RPO" in out.answer
+    assert out.total_tokens == 140
+    assert out.raw_citations[0]["chunk_id"] == str(chunk_id)

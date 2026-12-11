@@ -114,7 +114,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             "model": self.model,
             "input": texts,
         }
-        if "text-embedding-3" in self.model:
+        if "text-embedding-3" in self.model or "gemini" in self.model:
             payload["dimensions"] = self.dimension
 
         last_exc: Exception | None = None
@@ -142,11 +142,84 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         raise ExternalProviderError("Embedding provider request failed after retries.") from last_exc
 
 
+class GeminiEmbeddingProvider(EmbeddingProvider):
+    """Google Gemini native batchEmbedContents embedding provider with dimension control."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-embedding-001",
+        dimension: int = 768,
+        base_url: str = "",
+        timeout_seconds: float = 30.0,
+        max_retries: int = 2,
+    ) -> None:
+        if not api_key:
+            raise ExternalProviderError("Gemini API key is not configured for embeddings.")
+        self.api_key = api_key
+        self.model = model.removeprefix("models/")
+        self.dimension = dimension
+        self.base_url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+        self.timeout_seconds = timeout_seconds
+        self.max_retries = max_retries
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+
+        url = f"{self.base_url}/models/{self.model}:batchEmbedContents"
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+        requests_payload = [
+            {
+                "model": f"models/{self.model}",
+                "content": {"parts": [{"text": text}]},
+                "outputDimensionality": self.dimension,
+            }
+            for text in texts
+        ]
+        payload = {"requests": requests_payload}
+
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                with httpx.Client(timeout=self.timeout_seconds) as client:
+                    response = client.post(url, headers=headers, json=payload)
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise httpx.HTTPStatusError(
+                        f"Upstream status {response.status_code}",
+                        request=response.request,
+                        response=response,
+                    )
+                response.raise_for_status()
+                data = response.json()
+                vectors = [[float(x) for x in item["values"]] for item in data["embeddings"]]
+                validate_embedding_dimensions(vectors, self.dimension)
+                return vectors
+            except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    time.sleep(0.5 * (2**attempt))
+
+        raise ExternalProviderError("Gemini embedding provider request failed after retries.") from last_exc
+
+
 def get_embedding_provider(settings: Settings) -> EmbeddingProvider:
     """Instantiate the configured embedding provider."""
     provider_name = settings.embedding_provider.strip().lower()
     if provider_name in ("local_hash", "local", "mock"):
         return LocalHashEmbeddingProvider(dimension=settings.embedding_dimension)
+    if provider_name in ("gemini", "google"):
+        return GeminiEmbeddingProvider(
+            api_key=settings.embedding_api_key or settings.gemini_api_key,
+            model=settings.embedding_model or "gemini-embedding-001",
+            dimension=settings.embedding_dimension,
+            base_url=settings.embedding_base_url,
+            timeout_seconds=settings.embedding_timeout_seconds,
+            max_retries=settings.embedding_max_retries,
+        )
     if provider_name in ("openai", "openai_compatible"):
         return OpenAIEmbeddingProvider(
             api_key=settings.embedding_api_key,
