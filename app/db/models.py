@@ -34,6 +34,7 @@ class EmbeddingVectorType(TypeDecorator[list[float]]):
 
     impl = Text
     cache_ok = True
+    comparator_factory = Vector.comparator_factory
 
     def __init__(self, dimensions: int) -> None:
         super().__init__()

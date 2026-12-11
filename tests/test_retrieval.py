@@ -64,3 +64,15 @@ def test_hybrid_retrieval_finds_exact_and_semantic_matches(
     assert "SEC-2026" in kw[0].content
     assert len(vec) >= 1
     assert "Argon2id" in vec[0].content
+
+
+def test_pgvector_cosine_distance_compiles_for_postgresql() -> None:
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+
+    from app.db.models import DocumentChunk
+
+    dist = DocumentChunk.embedding.cosine_distance([0.1] * 384)
+    stmt = select(DocumentChunk.id, dist.label("distance")).order_by(dist.asc())
+    compiled = str(stmt.compile(dialect=postgresql.dialect()))
+    assert "<=>" in compiled
