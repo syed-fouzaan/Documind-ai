@@ -82,3 +82,12 @@ def test_settings_normalizes_render_postgres_urls() -> None:
     s2 = Settings(database_url="postgresql://user:pass@host:5432/documind")
     assert s1.database_url.startswith("postgresql+psycopg://")
     assert s2.database_url.startswith("postgresql+psycopg://")
+
+
+def test_root_and_health_endpoints(client: TestClient) -> None:
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+    assert root_res.json()["status"] == "ok"
+    health_res = client.get("/health")
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "ok"

@@ -56,6 +56,16 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
 
+    @app.get("/", tags=["health"])
+    def root() -> dict[str, str]:
+        """Root service summary pointing to health and API docs."""
+        return {
+            "service": settings.app_name,
+            "status": "ok",
+            "health": "/health",
+            "docs": "/docs",
+        }
+
     @app.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:
         """Lightweight liveness/readiness endpoint."""
