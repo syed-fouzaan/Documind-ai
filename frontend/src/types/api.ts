@@ -105,6 +105,7 @@ export interface LatencySummary {
   p99_ms: number;
   total_tokens: number;
   avg_tokens_per_query: number;
+  estimated_cost_usd: number;
   queries_per_minute: number;
 }
 
@@ -161,15 +162,28 @@ export interface OptimizationInsight {
   estimated_impact: string;
 }
 
+export interface EvaluationBenchmarkRow {
+  experiment: string;
+  chunk_size: number;
+  rerank_enabled: boolean;
+  hit_rate_at_k: number;
+  mrr: number;
+  faithfulness: number;
+  refusal_accuracy: number;
+  avg_total_latency_ms: number;
+}
+
 export interface AnalyticsOverviewResponse {
   window_minutes: number;
   active_config: Record<string, string | number | boolean>;
+  cache_stats: { size: number; hits: number; misses: number; hit_rate_pct: number };
   summary: LatencySummary;
   steps: PipelineStepStat[];
   traces: QueryTracePoint[];
   endpoints: EndpointStat[];
   corpus: CorpusStats;
   insights: OptimizationInsight[];
+  evaluation_benchmarks: EvaluationBenchmarkRow[];
 }
 
 export interface QueryLogItem {

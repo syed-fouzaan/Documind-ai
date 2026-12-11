@@ -71,7 +71,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DocuMindError)
     async def handle_domain_error(request: Request, exc: DocuMindError) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
-        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == status.HTTP_401_UNAUTHORIZED else None
+        headers: dict[str, str] = {}
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            headers["WWW-Authenticate"] = "Bearer"
+        elif exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            headers["Retry-After"] = "60"
         return JSONResponse(
             status_code=exc.status_code,
             content={
@@ -81,7 +85,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "request_id": request_id,
                 }
             },
-            headers=headers,
+            headers=headers or None,
         )
 
     @app.exception_handler(Exception)

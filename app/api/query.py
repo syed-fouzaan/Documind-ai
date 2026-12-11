@@ -10,10 +10,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ResourceNotFoundError
+from app.core.rate_limit import rate_limiter
 from app.db.database import get_db
 from app.db.models import QueryLog, User
 from app.schemas.query import QueryLogListResponse, QueryLogResponse, QueryRequest, QueryResponse
-from app.services.query_service import run_rag_query, stream_rag_query
+from app.services.query_service import arun_rag_query, astream_rag_query
 
 router = APIRouter(prefix="/api/v1", tags=["query"])
 
@@ -41,14 +42,16 @@ def list_queries(
 
 
 @router.post("/query", response_model=QueryResponse)
-def ask_question(
+async def ask_question(
     payload: QueryRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> QueryResponse:
-    """Execute hybrid retrieval, optional reranking, and grounded answer generation."""
-    return run_rag_query(
+    """Execute async hybrid retrieval, optional reranking, and grounded answer generation."""
+    if settings.rate_limit_enabled:
+        rate_limiter.check(f"query:{current_user.id}", limit=settings.query_rate_limit_per_min)
+    return await arun_rag_query(
         db=db,
         user=current_user,
         question=payload.question,
@@ -59,15 +62,17 @@ def ask_question(
 
 
 @router.post("/query/stream")
-def stream_question(
+async def stream_question(
     payload: QueryRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
-    """Stream pipeline stages, answer tokens, and verified citations via Server-Sent Events."""
+    """Stream pipeline stages, live answer tokens, and verified citations via Server-Sent Events."""
+    if settings.rate_limit_enabled:
+        rate_limiter.check(f"query:{current_user.id}", limit=settings.query_rate_limit_per_min)
     return StreamingResponse(
-        stream_rag_query(
+        astream_rag_query(
             db=db,
             user=current_user,
             question=payload.question,

@@ -1,12 +1,15 @@
 """Context construction and grounded LLM answer generation."""
 
+import asyncio
 import json
 import re
 import time
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 import httpx
 
 from app.core.config import Settings
@@ -109,6 +112,88 @@ class LLMProvider(ABC):
         max_context_tokens: int = 3000,
     ) -> GenerationOutput:
         """Generate a structured grounded answer from retrieved chunks."""
+
+    async def agenerate(
+        self,
+        question: str,
+        chunks: list[RetrievedChunk],
+        max_context_tokens: int = 3000,
+    ) -> GenerationOutput:
+        """Async structured grounded answer generation."""
+        return await anyio.to_thread.run_sync(self.generate, question, chunks, max_context_tokens)
+
+    async def astream_generate(
+        self,
+        question: str,
+        chunks: list[RetrievedChunk],
+        max_context_tokens: int = 3000,
+    ) -> AsyncIterator[tuple[str, str | GenerationOutput]]:
+        """Yield ('delta', text) chunks followed by ('output', GenerationOutput)."""
+        output = await self.agenerate(question, chunks, max_context_tokens)
+        words = output.answer.split(" ")
+        for idx, word in enumerate(words):
+            yield ("delta", word if idx == 0 else f" {word}")
+        yield ("output", output)
+
+
+class _IncrementalJsonAnswerExtractor:
+    """Incrementally extracts unescaped characters of the JSON 'answer' field during streaming."""
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._in_answer = False
+        self._done = False
+        self._escape = False
+        self._cursor = 0
+
+    def feed(self, chunk: str) -> str:
+        if self._done:
+            return ""
+        self._buffer += chunk
+
+        if not self._in_answer:
+            match = re.search(r'"answer"\s*:\s*"', self._buffer)
+            if not match:
+                return ""
+            self._in_answer = True
+            self._cursor = match.end()
+
+        out: list[str] = []
+        while self._cursor < len(self._buffer):
+            ch = self._buffer[self._cursor]
+            self._cursor += 1
+            if self._escape:
+                if ch == "n":
+                    out.append("\n")
+                elif ch == "t":
+                    out.append("\t")
+                elif ch in ('"', "\\", "/"):
+                    out.append(ch)
+                elif ch == "u":
+                    # Wait for full \uXXXX sequence if buffered partially
+                    if self._cursor + 4 > len(self._buffer):
+                        self._cursor -= 2
+                        break
+                    hex_code = self._buffer[self._cursor : self._cursor + 4]
+                    try:
+                        out.append(chr(int(hex_code, 16)))
+                        self._cursor += 4
+                    except ValueError:
+                        out.append("u")
+                else:
+                    out.append(ch)
+                self._escape = False
+                continue
+
+            if ch == "\\":
+                self._escape = True
+                continue
+            if ch == '"':
+                self._done = True
+                break
+            out.append(ch)
+
+        return "".join(out)
 
 
 class OpenAILLMProvider(LLMProvider):
@@ -327,6 +412,187 @@ class GeminiLLMProvider(LLMProvider):
                     time.sleep(0.5 * (2**attempt))
 
         raise ExternalProviderError("Gemini LLM provider request failed after retries.") from last_exc
+
+    async def agenerate(
+        self,
+        question: str,
+        chunks: list[RetrievedChunk],
+        max_context_tokens: int = 3000,
+    ) -> GenerationOutput:
+        if not chunks:
+            return GenerationOutput(
+                status="insufficient_context",
+                answer=INSUFFICIENT_CONTEXT_ANSWER,
+                raw_citations=[],
+                model_identifier=self.model,
+            )
+
+        context_text, _ = build_context(chunks, max_context_tokens=max_context_tokens)
+        user_prompt = f"{context_text}\n\nQuestion: {question}"
+        headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": self.temperature,
+                "maxOutputTokens": max(self.max_tokens, 1024),
+                "responseMimeType": "application/json",
+            },
+        }
+
+        active_model = self.model
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 2):
+            url = f"{self.base_url}/models/{active_model}:generateContent"
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    response = await client.post(url, headers=headers, json=payload)
+                if response.status_code == 404 and active_model != self.DEFAULT_FALLBACK_MODEL:
+                    active_model = self.DEFAULT_FALLBACK_MODEL
+                    continue
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise httpx.HTTPStatusError(
+                        f"Upstream status {response.status_code}",
+                        request=response.request,
+                        response=response,
+                    )
+                response.raise_for_status()
+                body = response.json()
+                raw_content = self._extract_json_text(body)
+                parsed = json.loads(raw_content)
+                usage = body.get("usageMetadata") or {}
+
+                gen_status = parsed.get("status", "answered")
+                if gen_status not in ("answered", "insufficient_context"):
+                    gen_status = "answered"
+                answer = str(parsed.get("answer") or "").strip() or INSUFFICIENT_CONTEXT_ANSWER
+                raw_citations = parsed.get("citations") or []
+                if not isinstance(raw_citations, list):
+                    raw_citations = []
+
+                return GenerationOutput(
+                    status=gen_status,
+                    answer=answer,
+                    raw_citations=raw_citations,
+                    model_identifier=active_model,
+                    prompt_tokens=usage.get("promptTokenCount"),
+                    completion_tokens=usage.get("candidatesTokenCount"),
+                    total_tokens=usage.get("totalTokenCount"),
+                )
+            except (
+                httpx.HTTPError,
+                KeyError,
+                IndexError,
+                ValueError,
+                TypeError,
+                json.JSONDecodeError,
+            ) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))
+
+        raise ExternalProviderError("Gemini LLM provider request failed after retries.") from last_exc
+
+    async def astream_generate(
+        self,
+        question: str,
+        chunks: list[RetrievedChunk],
+        max_context_tokens: int = 3000,
+    ) -> AsyncIterator[tuple[str, str | GenerationOutput]]:
+        if not chunks:
+            yield (
+                "output",
+                GenerationOutput(
+                    status="insufficient_context",
+                    answer=INSUFFICIENT_CONTEXT_ANSWER,
+                    raw_citations=[],
+                    model_identifier=self.model,
+                ),
+            )
+            return
+
+        context_text, _ = build_context(chunks, max_context_tokens=max_context_tokens)
+        user_prompt = f"{context_text}\n\nQuestion: {question}"
+        headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": self.temperature,
+                "maxOutputTokens": max(self.max_tokens, 1024),
+                "responseMimeType": "application/json",
+            },
+        }
+
+        active_model = self.model
+        for _ in range(2):
+            url = f"{self.base_url}/models/{active_model}:streamGenerateContent?alt=sse"
+            extractor = _IncrementalJsonAnswerExtractor()
+            full_json_chunks: list[str] = []
+            usage: dict[str, Any] = {}
+
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    async with client.stream("POST", url, headers=headers, json=payload) as response:
+                        if response.status_code == 404 and active_model != self.DEFAULT_FALLBACK_MODEL:
+                            active_model = self.DEFAULT_FALLBACK_MODEL
+                            continue
+                        response.raise_for_status()
+                        async for line in response.aiter_lines():
+                            if not line.startswith("data:"):
+                                continue
+                            raw_line = line[5:].strip()
+                            if not raw_line:
+                                continue
+                            chunk_body = json.loads(raw_line)
+                            if "usageMetadata" in chunk_body:
+                                usage = chunk_body["usageMetadata"] or usage
+                            candidates = chunk_body.get("candidates") or []
+                            if not candidates:
+                                continue
+                            parts = candidates[0].get("content", {}).get("parts", [])
+                            for part in parts:
+                                if part.get("thought") or not part.get("text"):
+                                    continue
+                                text_piece = str(part["text"])
+                                full_json_chunks.append(text_piece)
+                                delta = extractor.feed(text_piece)
+                                if delta:
+                                    yield ("delta", delta)
+
+                assembled = "".join(full_json_chunks).strip()
+                if assembled.startswith("```"):
+                    assembled = re.sub(r"^```(?:json)?\s*|\s*```$", "", assembled, flags=re.DOTALL).strip()
+                parsed = json.loads(assembled)
+                gen_status = parsed.get("status", "answered")
+                if gen_status not in ("answered", "insufficient_context"):
+                    gen_status = "answered"
+                answer = str(parsed.get("answer") or "").strip() or INSUFFICIENT_CONTEXT_ANSWER
+                raw_citations = parsed.get("citations") or []
+                if not isinstance(raw_citations, list):
+                    raw_citations = []
+
+                yield (
+                    "output",
+                    GenerationOutput(
+                        status=gen_status,
+                        answer=answer,
+                        raw_citations=raw_citations,
+                        model_identifier=active_model,
+                        prompt_tokens=usage.get("promptTokenCount"),
+                        completion_tokens=usage.get("candidatesTokenCount"),
+                        total_tokens=usage.get("totalTokenCount"),
+                    ),
+                )
+                return
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, json.JSONDecodeError):
+                # Fall back to non-streaming agenerate with retries if upstream stream fails.
+                output = await self.agenerate(question, chunks, max_context_tokens)
+                words = output.answer.split(" ")
+                for idx, word in enumerate(words):
+                    yield ("delta", word if idx == 0 else f" {word}")
+                yield ("output", output)
+                return
 
 
 class LocalExtractiveLLMProvider(LLMProvider):

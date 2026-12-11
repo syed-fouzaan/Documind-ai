@@ -60,13 +60,43 @@ export function TelemetryDashboard({ token }: TelemetryDashboardProps) {
   const [error, setError] = useState<string | null>(null);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
 
-  // Interactive Load & Capacity Simulator Controls
+  // Interactive Load & Capacity Simulator + Live Burst Test Controls
   const [targetRpm, setTargetRpm] = useState<number>(60);
   const [workers, setWorkers] = useState<number>(2);
   const [simEmbedCache, setSimEmbedCache] = useState<boolean>(false);
   const [simTrimContext, setSimTrimContext] = useState<boolean>(false);
   const [simDisableRerank, setSimDisableRerank] = useState<boolean>(false);
   const [simStreaming, setSimStreaming] = useState<boolean>(true);
+  const [burstRunning, setBurstRunning] = useState<boolean>(false);
+  const [burstResult, setBurstResult] = useState<string | null>(null);
+
+  const runLiveBurstTest = async () => {
+    if (burstRunning) return;
+    setBurstRunning(true);
+    setBurstResult(null);
+    const started = performance.now();
+    try {
+      const promises = Array.from({ length: 5 }, (_, i) =>
+        api.askQuestion(token, {
+          question:
+            i % 2 === 0
+              ? "What are the key SLA or RPO targets mentioned in the documents?"
+              : "What security or authentication policies are specified?",
+        }),
+      );
+      const settled = await Promise.allSettled(promises);
+      const okCount = settled.filter((r) => r.status === "fulfilled").length;
+      const wallMs = performance.now() - started;
+      setBurstResult(
+        `5 parallel queries finished in ${wallMs.toFixed(0)} ms wall time (${okCount}/5 succeeded). Cache & traces updated below.`,
+      );
+      await fetchMetrics();
+    } catch (err) {
+      setBurstResult(err instanceof Error ? err.message : "Burst test failed.");
+    } finally {
+      setBurstRunning(false);
+    }
+  };
 
   const fetchMetrics = useCallback(async () => {
     try {
@@ -248,6 +278,17 @@ export function TelemetryDashboard({ token }: TelemetryDashboardProps) {
 
             <button
               type="button"
+              onClick={() => void runLiveBurstTest()}
+              disabled={burstRunning || (data?.corpus.completed_documents ?? 0) === 0}
+              title="Fire 5 parallel queries against your documents to measure live concurrency"
+              className="h-8 px-2.5 rounded-lg border border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-40 inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Zap className={`h-3 w-3 ${burstRunning ? "animate-pulse" : ""}`} />
+              <span>{burstRunning ? "Running 5x Burst..." : "Run 5x Burst Test"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void fetchMetrics()}
               className="h-8 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
             >
@@ -256,6 +297,12 @@ export function TelemetryDashboard({ token }: TelemetryDashboardProps) {
             </button>
           </div>
         </div>
+
+        {burstResult && (
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-xs text-emerald-800 dark:text-emerald-200 font-mono">
+            {burstResult}
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-700 dark:text-rose-300">
@@ -295,14 +342,14 @@ export function TelemetryDashboard({ token }: TelemetryDashboardProps) {
 
               <div className="rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4">
                 <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>Throughput & Tokens</span>
+                  <span>Throughput, Cost &amp; Cache</span>
                   <Zap className="h-3.5 w-3.5 text-zinc-400" />
                 </div>
                 <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums">
                   {data.summary.queries_per_minute} <span className="text-xs font-normal text-zinc-400">RPM</span>
                 </p>
                 <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                  {data.summary.total_tokens.toLocaleString()} tokens ({data.summary.avg_tokens_per_query}/q)
+                  ${data.summary.estimated_cost_usd.toFixed(4)} · emb cache {data.cache_stats.hit_rate_pct}% ({data.cache_stats.hits}/{data.cache_stats.hits + data.cache_stats.misses})
                 </p>
               </div>
 
@@ -727,6 +774,52 @@ export function TelemetryDashboard({ token }: TelemetryDashboardProps) {
                 </div>
               )}
             </section>
+
+            {/* Reproducible 48-Question Evaluation Matrix */}
+            {data.evaluation_benchmarks.length > 0 && (
+              <section className="rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold">
+                    Offline RAG Evaluation Matrix (48-Question Benchmark A–D)
+                  </h2>
+                  <span className="font-mono text-[10px] text-zinc-400">
+                    evaluation/results/experiment_results.json
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-[11px]">
+                    <thead className="border-b border-zinc-200/80 dark:border-zinc-800 text-zinc-400">
+                      <tr>
+                        <th className="py-2 pr-3 font-medium">Exp</th>
+                        <th className="py-2 px-3 font-medium">Chunk Size</th>
+                        <th className="py-2 px-3 font-medium">Reranking</th>
+                        <th className="py-2 px-3 font-medium text-right">Hit@5</th>
+                        <th className="py-2 px-3 font-medium text-right">MRR</th>
+                        <th className="py-2 px-3 font-medium text-right">Faithfulness</th>
+                        <th className="py-2 px-3 font-medium text-right">Refusal Acc</th>
+                        <th className="py-2 pl-3 font-medium text-right">Avg (ms)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
+                      {data.evaluation_benchmarks.map((row) => (
+                        <tr key={row.experiment}>
+                          <td className="py-2 pr-3 font-semibold">{row.experiment}</td>
+                          <td className="py-2 px-3 tabular-nums">{row.chunk_size}</td>
+                          <td className="py-2 px-3">{row.rerank_enabled ? "Enabled" : "Disabled"}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{row.hit_rate_at_k.toFixed(4)}</td>
+                          <td className="py-2 px-3 text-right tabular-nums font-medium">{row.mrr.toFixed(4)}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{row.faithfulness.toFixed(4)}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{row.refusal_accuracy.toFixed(4)}</td>
+                          <td className="py-2 pl-3 text-right tabular-nums text-zinc-500">
+                            {row.avg_total_latency_ms.toFixed(2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
           </>
         )}
       </div>

@@ -22,6 +22,10 @@ services:
         value: local_extractive
       - key: RERANKER_PROVIDER
         value: lexical
+      - key: KEYWORD_BACKEND
+        value: postgres_fts
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
       - key: DEMO_MODE_ENABLED
         value: "true"
 

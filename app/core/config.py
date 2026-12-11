@@ -86,8 +86,12 @@ class Settings(BaseSettings):
     reranker_output_k: int = Field(default=5, ge=1)
     max_context_tokens: int = Field(default=3000, ge=256)
 
-    # Demo & Optional Async Queue
+    # Demo, Rate Limiting & Optional Async Queue
     demo_mode_enabled: bool = True
+    rate_limit_enabled: bool = False
+    demo_rate_limit_per_min: int = Field(default=12, ge=1)
+    query_rate_limit_per_min: int = Field(default=30, ge=1)
+    embedding_cache_enabled: bool = True
     redis_url: str = ""
 
     @property

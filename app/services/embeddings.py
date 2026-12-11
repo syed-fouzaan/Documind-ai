@@ -1,11 +1,13 @@
 """Configurable embedding providers with strict dimension validation and retries."""
 
+import asyncio
 import hashlib
 import math
 import re
 import time
 from abc import ABC, abstractmethod
 
+import anyio
 import httpx
 
 from app.core.config import Settings
@@ -24,6 +26,15 @@ class EmbeddingProvider(ABC):
     def embed_query(self, text: str) -> list[float]:
         """Generate an embedding vector for a single search query."""
         vectors = self.embed_texts([text])
+        return vectors[0]
+
+    async def aembed_texts(self, texts: list[str]) -> list[list[float]]:
+        """Async passage embedding (subclasses may override with native async HTTP)."""
+        return await anyio.to_thread.run_sync(self.embed_texts, texts)
+
+    async def aembed_query(self, text: str) -> list[float]:
+        """Async single-query embedding without blocking the event loop."""
+        vectors = await self.aembed_texts([text])
         return vectors[0]
 
 
@@ -141,6 +152,43 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
 
         raise ExternalProviderError("Embedding provider request failed after retries.") from last_exc
 
+    async def aembed_texts(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+
+        url = f"{self.base_url}/embeddings"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        payload: dict[str, object] = {"model": self.model, "input": texts}
+        if "text-embedding-3" in self.model or "gemini" in self.model:
+            payload["dimensions"] = self.dimension
+
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    response = await client.post(url, headers=headers, json=payload)
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise httpx.HTTPStatusError(
+                        f"Upstream status {response.status_code}",
+                        request=response.request,
+                        response=response,
+                    )
+                response.raise_for_status()
+                data = response.json()
+                items = sorted(data["data"], key=lambda item: item["index"])
+                vectors = [[float(x) for x in item["embedding"]] for item in items]
+                validate_embedding_dimensions(vectors, self.dimension)
+                return vectors
+            except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))
+
+        raise ExternalProviderError("Embedding provider request failed after retries.") from last_exc
+
 
 class GeminiEmbeddingProvider(EmbeddingProvider):
     """Google Gemini native batchEmbedContents embedding provider with dimension control."""
@@ -202,6 +250,49 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
                 last_exc = exc
                 if attempt < self.max_retries:
                     time.sleep(0.5 * (2**attempt))
+
+        raise ExternalProviderError("Gemini embedding provider request failed after retries.") from last_exc
+
+    async def aembed_texts(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+
+        url = f"{self.base_url}/models/{self.model}:batchEmbedContents"
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "requests": [
+                {
+                    "model": f"models/{self.model}",
+                    "content": {"parts": [{"text": text}]},
+                    "outputDimensionality": self.dimension,
+                }
+                for text in texts
+            ]
+        }
+
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    response = await client.post(url, headers=headers, json=payload)
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise httpx.HTTPStatusError(
+                        f"Upstream status {response.status_code}",
+                        request=response.request,
+                        response=response,
+                    )
+                response.raise_for_status()
+                data = response.json()
+                vectors = [[float(x) for x in item["values"]] for item in data["embeddings"]]
+                validate_embedding_dimensions(vectors, self.dimension)
+                return vectors
+            except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+                last_exc = exc
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))
 
         raise ExternalProviderError("Gemini embedding provider request failed after retries.") from last_exc
 

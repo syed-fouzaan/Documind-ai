@@ -19,6 +19,7 @@ class LatencySummary(BaseModel):
     p99_ms: float
     total_tokens: int
     avg_tokens_per_query: float
+    estimated_cost_usd: float
     queries_per_minute: float
 
 
@@ -85,14 +86,29 @@ class OptimizationInsight(BaseModel):
     estimated_impact: str
 
 
+class EvaluationBenchmarkRow(BaseModel):
+    """Benchmark row loaded from evaluation/results/experiment_results.json."""
+
+    experiment: str
+    chunk_size: int
+    rerank_enabled: bool
+    hit_rate_at_k: float
+    mrr: float
+    faithfulness: float
+    refusal_accuracy: float
+    avg_total_latency_ms: float
+
+
 class AnalyticsOverviewResponse(BaseModel):
     """Complete payload for the in-app Grafana-style observability dashboard."""
 
     window_minutes: int
     active_config: dict[str, str | int | bool]
+    cache_stats: dict[str, int | float]
     summary: LatencySummary
     steps: list[PipelineStepStat]
     traces: list[QueryTracePoint]
     endpoints: list[EndpointStat]
     corpus: CorpusStats
     insights: list[OptimizationInsight]
+    evaluation_benchmarks: list[EvaluationBenchmarkRow] = []

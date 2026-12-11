@@ -1,8 +1,10 @@
 """Observability and latency analytics endpoint for the in-app Grafana-style dashboard."""
 
+import json
 import math
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
@@ -17,11 +19,13 @@ from app.schemas.analytics import (
     AnalyticsOverviewResponse,
     CorpusStats,
     EndpointStat,
+    EvaluationBenchmarkRow,
     LatencySummary,
     OptimizationInsight,
     PipelineStepStat,
     QueryTracePoint,
 )
+from app.services.cache import embedding_cache
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
 
@@ -39,6 +43,38 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
         return round(sorted_values[low], 2)
     weight = rank - low
     return round(sorted_values[low] * (1.0 - weight) + sorted_values[high] * weight, 2)
+
+
+def _estimate_query_cost_usd(log: QueryLog) -> float:
+    """Estimate USD inference cost from stored token counts and model identifier."""
+    model = (log.model_identifier or "").lower()
+    if not model or "local" in model:
+        return 0.0
+    prompt_toks = int(log.prompt_tokens or 0)
+    comp_toks = int(log.completion_tokens or 0)
+    # Approximate published per-1M token pricing for flash-lite / mini tiers.
+    if "pro" in model:
+        in_rate, out_rate = 1.25, 5.00
+    elif "flash-lite" in model or "mini" in model:
+        in_rate, out_rate = 0.075, 0.30
+    else:
+        in_rate, out_rate = 0.15, 0.60
+    return ((prompt_toks * in_rate) + (comp_toks * out_rate)) / 1_000_000.0
+
+
+def _load_evaluation_benchmarks() -> list[EvaluationBenchmarkRow]:
+    """Load persisted Experiment A-D results if generated."""
+    results_path = (
+        Path(__file__).resolve().parent.parent.parent / "evaluation" / "results" / "experiment_results.json"
+    )
+    if not results_path.exists():
+        return []
+    try:
+        payload = json.loads(results_path.read_text(encoding="utf-8"))
+        rows = payload.get("results", [])
+        return [EvaluationBenchmarkRow.model_validate(r) for r in rows]
+    except Exception:
+        return []
 
 
 def _extract_step_timings(log: QueryLog) -> dict[str, float]:
@@ -167,8 +203,9 @@ def get_analytics_overview(
     total_count = len(logs)
     answered_count = sum(1 for log in logs if log.status == "answered")
     refused_count = sum(1 for log in logs if log.status == "insufficient_context")
-    error_count = sum(1 for log in logs if log.error_status)
+    error_count = sum(1 for log in logs if log.error_status or log.status == "error")
     total_tokens = sum(int(log.total_tokens or 0) for log in logs)
+    total_cost_usd = round(sum(_estimate_query_cost_usd(log) for log in logs), 6)
 
     # Calculate observed RPM over active window span (at least 1 minute to avoid division spikes).
     if total_count >= 2:
@@ -190,6 +227,7 @@ def get_analytics_overview(
         p99_ms=_percentile(totals, 99),
         total_tokens=total_tokens,
         avg_tokens_per_query=round(total_tokens / total_count, 1) if total_count else 0.0,
+        estimated_cost_usd=total_cost_usd,
         queries_per_minute=qpm,
     )
 
@@ -300,11 +338,14 @@ def get_analytics_overview(
             "reranker_enabled": settings.reranker_enabled,
             "reranker_provider": settings.reranker_provider,
             "chunk_size": settings.chunk_size,
+            "embedding_cache_enabled": settings.embedding_cache_enabled,
         },
+        cache_stats=embedding_cache.stats(),
         summary=summary,
         steps=steps,
         traces=traces,
         endpoints=endpoints,
         corpus=corpus,
         insights=insights,
+        evaluation_benchmarks=_load_evaluation_benchmarks(),
     )

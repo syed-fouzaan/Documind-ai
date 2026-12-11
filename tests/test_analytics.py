@@ -49,3 +49,32 @@ def test_analytics_overview_tracks_step_timings_and_isolates_users(client: TestC
     assert overview_b.status_code == 200
     assert overview_b.json()["summary"]["total_queries"] == 0
     assert overview_b.json()["corpus"]["total_documents"] == 0
+    assert len(body_a["evaluation_benchmarks"]) == 4
+    assert "hit_rate_pct" in body_a["cache_stats"]
+
+
+def test_embedding_cache_rate_limiter_and_incremental_sse_parser(client: TestClient) -> None:
+    from app.core.rate_limit import RateLimitError, SlidingWindowRateLimiter
+    from app.services.cache import TTLCache
+    from app.services.generation import _IncrementalJsonAnswerExtractor
+
+    cache: TTLCache[list[float]] = TTLCache(maxsize=4, ttl_seconds=60.0)
+    cache.set("k1", [1.0, 2.0])
+    assert cache.get("k1") == [1.0, 2.0]
+    assert cache.get("missing") is None
+    assert cache.stats()["hits"] == 1
+    assert cache.stats()["misses"] == 1
+
+    limiter = SlidingWindowRateLimiter()
+    limiter.check("u1", limit=2, window_seconds=60.0)
+    limiter.check("u1", limit=2, window_seconds=60.0)
+    try:
+        limiter.check("u1", limit=2, window_seconds=60.0)
+        raise AssertionError("Expected RateLimitError")
+    except RateLimitError as exc:
+        assert exc.status_code == 429
+
+    extractor = _IncrementalJsonAnswerExtractor()
+    pieces = ['{"status":"answered","ans', 'wer":"Hello\\n', '\\"DocuMind\\"!', '","citations":[]}']
+    streamed = "".join(extractor.feed(p) for p in pieces)
+    assert streamed == 'Hello\n"DocuMind"!'
