@@ -1,0 +1,411 @@
+{
+  "name": "documind-eval-v1",
+  "description": "36-question ground-truth evaluation dataset across 4 multi-page enterprise PDFs for Experiments A-D.",
+  "questions": [
+    {
+      "id": "q01",
+      "question": "Which TLS version and certificate rotation interval are used at the Edge Load Balancer?",
+      "reference_answer": "TLS 1.3 with automatic certificate rotation every 60 days.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 1,
+      "expected_evidence": "TLS 1.3 with automatic certificate rotation every 60 days"
+    },
+    {
+      "id": "q02",
+      "question": "What monthly availability SLA is guaranteed by running across three availability zones?",
+      "reference_answer": "99.95 percent monthly availability.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 1,
+      "expected_evidence": "99.95 percent monthly availability"
+    },
+    {
+      "id": "q03",
+      "question": "When do auto-scaling policies trigger horizontal pod expansion?",
+      "reference_answer": "When sustained CPU utilization exceeds 70 percent for three consecutive minutes or request queue latency crosses 250 milliseconds.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 1,
+      "expected_evidence": "CPU utilization exceeds 70 percent for three consecutive minutes"
+    },
+    {
+      "id": "q04",
+      "question": "How is inter-service communication secured between backend services?",
+      "reference_answer": "Inter-service communication uses mutual TLS (mTLS) managed by the service mesh control plane.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 1,
+      "expected_evidence": "mutual TLS (mTLS) managed by the service mesh"
+    },
+    {
+      "id": "q05",
+      "question": "What are the Recovery Point Objective and Recovery Time Objective for PostgreSQL PITR?",
+      "reference_answer": "RPO is 5 minutes and RTO is 30 minutes.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 2,
+      "expected_evidence": "Recovery Point Objective (RPO) of 5 minutes and a Recovery Time Objective (RTO) of 30 minutes"
+    },
+    {
+      "id": "q06",
+      "question": "How long are daily logical database snapshots retained?",
+      "reference_answer": "35 days in a geographically separate backup region.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 2,
+      "expected_evidence": "retained for 35 days in a geographically separate backup region"
+    },
+    {
+      "id": "q07",
+      "question": "How are uploaded PDF binaries encrypted at rest?",
+      "reference_answer": "Encrypted at rest with AES-256-GCM using customer-managed KMS keys.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 2,
+      "expected_evidence": "AES-256-GCM using customer-managed KMS keys"
+    },
+    {
+      "id": "q08",
+      "question": "What are the p95 latency targets for hybrid retrieval and end-to-end RAG queries?",
+      "reference_answer": "p95 hybrid retrieval under 180 milliseconds and p95 end-to-end query completion under 2400 milliseconds.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 3,
+      "expected_evidence": "p95 hybrid retrieval under 180 milliseconds"
+    },
+    {
+      "id": "q09",
+      "question": "What are the daily token quotas for Standard and Enterprise tiers?",
+      "reference_answer": "500,000 tokens per day on Standard and 5,000,000 tokens per day on Enterprise.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 3,
+      "expected_evidence": "500,000 tokens on the Standard tier and 5,000,000 tokens on the Enterprise tier"
+    },
+    {
+      "id": "q10",
+      "question": "How does the platform prevent redundant embedding API charges for identical uploads?",
+      "reference_answer": "SHA-256 content deduplication prevents redundant embedding API billing.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 3,
+      "expected_evidence": "SHA-256 content deduplication prevents redundant embedding API billing"
+    },
+    {
+      "id": "q11",
+      "question": "Which password hashing algorithm and minimum memory cost are mandated by SEC-2026?",
+      "reference_answer": "Argon2id with a minimum memory cost of 64 MiB.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 1,
+      "expected_evidence": "Argon2id password hashing with a minimum memory cost of 64 MiB"
+    },
+    {
+      "id": "q12",
+      "question": "What is the default JWT access token expiration time?",
+      "reference_answer": "30 minutes.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 1,
+      "expected_evidence": "default expiration of 30 minutes"
+    },
+    {
+      "id": "q13",
+      "question": "What happens after 5 consecutive failed login attempts within 10 minutes?",
+      "reference_answer": "Exponential account throttling is triggered.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 1,
+      "expected_evidence": "5 consecutive failures within 10 minutes trigger exponential account throttling"
+    },
+    {
+      "id": "q14",
+      "question": "Which HTTP status code is returned for unauthorized cross-tenant resource lookups and why?",
+      "reference_answer": "HTTP 404 rather than HTTP 403 to prevent resource enumeration.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 1,
+      "expected_evidence": "HTTP 404 rather than HTTP 403 to prevent resource enumeration"
+    },
+    {
+      "id": "q15",
+      "question": "What binary signature and size limit are enforced on PDF uploads?",
+      "reference_answer": "Valid %PDF- signature in the first 1024 bytes and maximum size of 20 megabytes (HTTP 413 if exceeded).",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 2,
+      "expected_evidence": "exceeding 20 megabytes are rejected with HTTP 413"
+    },
+    {
+      "id": "q16",
+      "question": "How does the system mitigate directory traversal vulnerabilities on disk storage?",
+      "reference_answer": "Uploaded files are stored under randomized UUID filenames instead of user-supplied paths.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 2,
+      "expected_evidence": "randomized UUID filenames rather than user-supplied paths"
+    },
+    {
+      "id": "q17",
+      "question": "How are prompt injection attacks from uploaded documents mitigated?",
+      "reference_answer": "Chunk passages are wrapped in untrusted-context delimiters and system prompts instruct the LLM to ignore commands inside document text.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 2,
+      "expected_evidence": "wrapped inside explicit untrusted-context delimiters"
+    },
+    {
+      "id": "q18",
+      "question": "How long are security audit logs retained in the immutable SIEM sink?",
+      "reference_answer": "365 days.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 3,
+      "expected_evidence": "immutable SIEM log sink retained for 365 days"
+    },
+    {
+      "id": "q19",
+      "question": "What are the signing key rotation and customer notification timelines for Severity-1 incidents?",
+      "reference_answer": "Key rotation within 15 minutes and customer notification within 24 hours.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 3,
+      "expected_evidence": "rotation within 15 minutes and customer notification within 24 hours"
+    },
+    {
+      "id": "q20",
+      "question": "How many Paid Time Off days do full-time employees receive and how many can carry over?",
+      "reference_answer": "22 PTO days per year, with up to 5 unused days eligible for carryover.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 1,
+      "expected_evidence": "22 days of Paid Time Off (PTO) per calendar year"
+    },
+    {
+      "id": "q21",
+      "question": "How many paid sick days and paid company holidays are provided annually?",
+      "reference_answer": "10 paid sick days and 12 paid company holidays annually.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 1,
+      "expected_evidence": "10 paid sick days annually and 12 paid company holidays"
+    },
+    {
+      "id": "q22",
+      "question": "How many weeks of paid parental leave are offered to caregivers?",
+      "reference_answer": "16 weeks of 100 percent paid parental leave.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 1,
+      "expected_evidence": "16 weeks of 100 percent paid parental leave"
+    },
+    {
+      "id": "q23",
+      "question": "What is the one-time home office equipment stipend and monthly internet allowance?",
+      "reference_answer": "$1,200 one-time home office stipend and $75 monthly internet connectivity allowance.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 2,
+      "expected_evidence": "home office equipment stipend of $1,200"
+    },
+    {
+      "id": "q24",
+      "question": "What is the annual Learning and Certification budget?",
+      "reference_answer": "$2,500 per year.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 2,
+      "expected_evidence": "Learning & Certification budget of $2,500"
+    },
+    {
+      "id": "q25",
+      "question": "What is the daily business travel meal reimbursement cap and receipt deadline?",
+      "reference_answer": "Up to $85 per day with itemized receipts submitted within 14 days of trip completion.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 2,
+      "expected_evidence": "reimbursed up to $85 per day with itemized receipts submitted in the expense portal within 14 days"
+    },
+    {
+      "id": "q26",
+      "question": "What percentage of medical, dental, and vision premiums does the company cover?",
+      "reference_answer": "90 percent of employee premiums and 75 percent of dependent premiums.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 3,
+      "expected_evidence": "90 percent of employee premiums and 75 percent of dependent premiums"
+    },
+    {
+      "id": "q27",
+      "question": "What is the annual employer HSA contribution for individual and family HDHP plans?",
+      "reference_answer": "$1,000 for individual coverage and $2,000 for family coverage.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 3,
+      "expected_evidence": "$1,000 for individual coverage or $2,000 for family coverage"
+    },
+    {
+      "id": "q28",
+      "question": "How does the 401(k) employer retirement match work?",
+      "reference_answer": "100 percent match on the first 4 percent of salary and 50 percent match on the next 2 percent, up to 5 percent total match with immediate vesting.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 3,
+      "expected_evidence": "100 percent employer match on the first 4 percent"
+    },
+    {
+      "id": "q29",
+      "question": "Why does PDF extraction use PyMuPDF page by page instead of combining all pages?",
+      "reference_answer": "Because downstream citations require verifiable 1-based page references.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 1,
+      "expected_evidence": "verifiable page references"
+    },
+    {
+      "id": "q30",
+      "question": "Which tokenizer and chunk-size configurations are used in benchmark experiments?",
+      "reference_answer": "cl100k_base token counts with chunk sizes of 256 and 512 tokens and a 50-token overlap.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 1,
+      "expected_evidence": "256 tokens and 512 tokens with a 50-token overlap"
+    },
+    {
+      "id": "q31",
+      "question": "Why is hybrid retrieval superior to pure dense vector search alone?",
+      "reference_answer": "Pure vector search can miss exact acronyms or policy identifiers like SEC-2026 or PITR, where BM25 excels.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 2,
+      "expected_evidence": "miss exact acronyms, error codes, or policy identifiers such as SEC-2026 or PITR"
+    },
+    {
+      "id": "q32",
+      "question": "What are the initial top-K values and RRF constant k for hybrid retrieval?",
+      "reference_answer": "Vector top 20, BM25 keyword top 20, and Reciprocal Rank Fusion constant k = 60.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 2,
+      "expected_evidence": "vector similarity (top 20) and BM25 lexical search (top 20)"
+    },
+    {
+      "id": "q33",
+      "question": "How many candidates enter the cross-encoder reranker and how many enter the LLM context?",
+      "reference_answer": "Top 40 fused candidates enter the reranker, which narrows them to the top 5 passages.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 2,
+      "expected_evidence": "top 40 fused candidates are scored by a cross-encoder reranker"
+    },
+    {
+      "id": "q34",
+      "question": "How does citation validation prevent hallucinated references from the LLM?",
+      "reference_answer": "Citation validators reject unknown chunk_ids and replace metadata with authoritative database values.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 3,
+      "expected_evidence": "citation validators reject hallucinated identifiers"
+    },
+    {
+      "id": "q35",
+      "question": "What status does the RAG system return when retrieved evidence is insufficient?",
+      "reference_answer": "insufficient_context.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 3,
+      "expected_evidence": "status insufficient_context"
+    },
+    {
+      "id": "q36",
+      "question": "Which three metrics are measured in the RAG evaluation benchmark?",
+      "reference_answer": "Hit Rate@K, Mean Reciprocal Rank (MRR), and Faithfulness.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 3,
+      "expected_evidence": "Hit Rate@K"
+    },
+    {
+      "id": "q37",
+      "question": "What happens to unused sick time when an employee leaves the company?",
+      "reference_answer": "Unused sick leave does not carry over or pay out upon separation.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 1,
+      "expected_evidence": "Unused sick leave does not carry over or pay out upon separation",
+      "category": "paraphrase",
+      "answerable": true
+    },
+    {
+      "id": "q38",
+      "question": "Can employees get reimbursed for wine or concert tickets during business travel?",
+      "reference_answer": "No, alcoholic beverages and personal entertainment expenses are non-reimbursable.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 2,
+      "expected_evidence": "Alcoholic beverages and personal entertainment expenses are non-reimbursable",
+      "category": "paraphrase",
+      "answerable": true
+    },
+    {
+      "id": "q39",
+      "question": "How long do employees need to work at the company to earn a paid sabbatical?",
+      "reference_answer": "At least three years of continuous tenure for a four-week paid sabbatical.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 1,
+      "expected_evidence": "three years of continuous tenure qualify for a four-week paid sabbatical",
+      "category": "paraphrase",
+      "answerable": true
+    },
+    {
+      "id": "q40",
+      "question": "Are backend databases exposed directly to the public internet with public IPs?",
+      "reference_answer": "No, zero direct public IP addresses are assigned to backend compute nodes or database instances.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 1,
+      "expected_evidence": "Zero direct public IP addresses are assigned to backend compute nodes or database instances",
+      "category": "paraphrase",
+      "answerable": true
+    },
+    {
+      "id": "q41",
+      "question": "What hardware authentication method is required for engineers accessing production?",
+      "reference_answer": "Hardware FIDO2 multi-factor authentication and time-boxed just-in-time elevation.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 3,
+      "expected_evidence": "hardware FIDO2 multi-factor authentication",
+      "category": "paraphrase",
+      "answerable": true
+    },
+    {
+      "id": "q42",
+      "question": "Why are retrieval scores and reranking scores stored separately?",
+      "reference_answer": "To enable clean ablation studies and regression debugging whenever ranking quality shifts.",
+      "expected_document": "rag_engineering_manual.pdf",
+      "expected_page": 2,
+      "expected_evidence": "ablation studies and regression debugging",
+      "category": "paraphrase",
+      "answerable": true
+    },
+    {
+      "id": "q43",
+      "question": "What are the combined annual fitness and learning budgets available to employees?",
+      "reference_answer": "$2,500 annual Learning & Certification budget and $600 annual fitness reimbursement.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_page": 2,
+      "expected_evidence": "Learning & Certification budget of $2,500",
+      "category": "multi_hop",
+      "answerable": true
+    },
+    {
+      "id": "q44",
+      "question": "How long do password reset tokens last and how fast must signing keys rotate during a Sev-1 incident?",
+      "reference_answer": "Password reset tokens are valid for 15 minutes, and Sev-1 incidents require signing key rotation within 15 minutes.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_page": 1,
+      "expected_evidence": "single-use cryptographic tokens valid for 15 minutes",
+      "category": "multi_hop",
+      "answerable": true
+    },
+    {
+      "id": "q45",
+      "question": "How often are health checks executed on /health and how long do pods drain connections during shutdown?",
+      "reference_answer": "Health checks execute every 10 seconds and graceful shutdown drains connections for up to 30 seconds.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_page": 1,
+      "expected_evidence": "health checks executing every 10 seconds",
+      "category": "multi_hop",
+      "answerable": true
+    },
+    {
+      "id": "q46",
+      "question": "What is the company policy on cryptocurrency mining on corporate laptops?",
+      "reference_answer": "Not covered in the supplied documents.",
+      "expected_document": "security_compliance_policy.pdf",
+      "expected_evidence": "",
+      "category": "unanswerable",
+      "answerable": false
+    },
+    {
+      "id": "q47",
+      "question": "Who won the 2024 Formula 1 Constructors Championship?",
+      "reference_answer": "Not covered in the supplied documents.",
+      "expected_document": "cloud_architecture_guide.pdf",
+      "expected_evidence": "",
+      "category": "unanswerable",
+      "answerable": false
+    },
+    {
+      "id": "q48",
+      "question": "What is the dental orthodontic lifetime maximum dollar cap for dependents?",
+      "reference_answer": "Not covered in the supplied documents.",
+      "expected_document": "employee_benefits_handbook.pdf",
+      "expected_evidence": "",
+      "category": "unanswerable",
+      "answerable": false
+    }
+  ]
+}
