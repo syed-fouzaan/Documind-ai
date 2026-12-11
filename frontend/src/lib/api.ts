@@ -76,6 +76,15 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
     return undefined as T;
   }
 
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new ApiError(
+      "Backend API is not connected yet. Deploy the FastAPI backend (Render/Railway) and configure VITE_API_BASE_URL or netlify.toml /api/* proxy.",
+      503,
+      "backend_unconfigured",
+    );
+  }
+
   return (await response.json()) as T;
 }
 
@@ -178,6 +187,14 @@ export const api = {
     }
     if (!response.ok || !response.body) {
       throw await parseError(response);
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.includes("text/event-stream")) {
+      throw new ApiError(
+        "Backend streaming API is not connected yet. Deploy the FastAPI backend and configure VITE_API_BASE_URL or netlify.toml /api/* proxy.",
+        503,
+        "backend_unconfigured",
+      );
     }
 
     const reader = response.body.getReader();
