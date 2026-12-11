@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +33,19 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "postgresql+psycopg://documind:documind@localhost:5432/documind"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        """Normalize postgres:// and postgresql:// URLs to use psycopg v3 driver."""
+        if not isinstance(value, str):
+            return value
+        trimmed = value.strip()
+        if trimmed.startswith("postgres://"):
+            return "postgresql+psycopg://" + trimmed[len("postgres://") :]
+        if trimmed.startswith("postgresql://"):
+            return "postgresql+psycopg://" + trimmed[len("postgresql://") :]
+        return trimmed
 
     # LLM Provider
     llm_provider: str = "local_extractive"

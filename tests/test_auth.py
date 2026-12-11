@@ -75,3 +75,10 @@ def test_demo_session_provisions_isolated_workspace(client: TestClient) -> None:
     docs = client.get("/api/v1/documents", headers=headers)
     assert docs.status_code == 200
     assert docs.json()["total"] >= 1
+
+
+def test_settings_normalizes_render_postgres_urls() -> None:
+    s1 = Settings(database_url="postgres://user:pass@dpg-123.oregon-postgres.render.com/documind")
+    s2 = Settings(database_url="postgresql://user:pass@host:5432/documind")
+    assert s1.database_url.startswith("postgresql+psycopg://")
+    assert s2.database_url.startswith("postgresql+psycopg://")
