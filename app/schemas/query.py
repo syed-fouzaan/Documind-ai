@@ -51,6 +51,7 @@ class QueryResponse(BaseModel):
     reranking_latency_ms: float
     generation_latency_ms: float
     total_latency_ms: float
+    stage_timings: dict[str, float] = Field(default_factory=dict)
     retrieval_details: list[RetrievalScoreDebug] = Field(default_factory=list)
 
 
@@ -75,6 +76,7 @@ class QueryLogResponse(BaseModel):
     reranking_latency_ms: float
     generation_latency_ms: float
     total_latency_ms: float
+    stage_timings_json: dict[str, float] = Field(default_factory=dict)
     error_status: str | None = None
     created_at: datetime
 

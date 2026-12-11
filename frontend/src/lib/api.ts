@@ -1,4 +1,5 @@
 import type {
+  AnalyticsOverviewResponse,
   DocumentChunksResponse,
   DocumentItem,
   DocumentListResponse,
@@ -254,5 +255,13 @@ export const api = {
 
   listQueries(token: string, limit = 25): Promise<QueryLogListResponse> {
     return request<QueryLogListResponse>(`/api/v1/queries?limit=${limit}`, { method: "GET" }, token);
+  },
+
+  getAnalyticsOverview(token: string, windowMinutes = 1440): Promise<AnalyticsOverviewResponse> {
+    return request<AnalyticsOverviewResponse>(
+      `/api/v1/analytics/overview?window_minutes=${windowMinutes}`,
+      { method: "GET" },
+      token,
+    );
   },
 };

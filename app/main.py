@@ -1,17 +1,20 @@
 """FastAPI application entrypoint."""
 
+import time
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.analytics import router as analytics_router
 from app.api.auth import router as auth_router
 from app.api.documents import router as documents_router
 from app.api.query import router as query_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
+from app.core.telemetry import http_telemetry
 
 
 @asynccontextmanager
@@ -47,9 +50,19 @@ def create_app() -> FastAPI:
         req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         request.state.request_id = req_id
         token = request_id_ctx.set(req_id)
+        started = time.perf_counter()
+        status_code = 500
         try:
             response = await call_next(request)
+            status_code = response.status_code
         finally:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            http_telemetry.record(
+                method=request.method,
+                path=request.url.path,
+                status_code=status_code,
+                duration_ms=duration_ms,
+            )
             request_id_ctx.reset(token)
         response.headers["X-Request-ID"] = req_id
         return response
@@ -74,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(documents_router)
     app.include_router(query_router)
+    app.include_router(analytics_router)
     return app
 
 

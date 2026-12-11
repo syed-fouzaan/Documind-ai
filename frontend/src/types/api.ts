@@ -90,7 +90,86 @@ export interface QueryResponse {
   reranking_latency_ms: number;
   generation_latency_ms: number;
   total_latency_ms: number;
+  stage_timings?: Record<string, number>;
   retrieval_details: RetrievalScoreDebug[];
+}
+
+export interface LatencySummary {
+  total_queries: number;
+  answered_queries: number;
+  refused_queries: number;
+  error_queries: number;
+  avg_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  total_tokens: number;
+  avg_tokens_per_query: number;
+  queries_per_minute: number;
+}
+
+export interface PipelineStepStat {
+  step_key: string;
+  label: string;
+  avg_ms: number;
+  p95_ms: number;
+  share_pct: number;
+  category: string;
+}
+
+export interface QueryTracePoint {
+  query_id: string;
+  request_id: string;
+  question: string;
+  status: string;
+  model_identifier: string | null;
+  total_tokens: number;
+  total_latency_ms: number;
+  embed_query_ms: number;
+  vector_search_ms: number;
+  keyword_search_ms: number;
+  fusion_ms: number;
+  reranking_ms: number;
+  generation_ms: number;
+  citation_db_ms: number;
+  created_at: string;
+}
+
+export interface EndpointStat {
+  method: string;
+  path: string;
+  count: number;
+  error_count: number;
+  avg_ms: number;
+  p95_ms: number;
+  max_ms: number;
+}
+
+export interface CorpusStats {
+  total_documents: number;
+  completed_documents: number;
+  failed_documents: number;
+  processing_documents: number;
+  total_chunks: number;
+  avg_ingestion_ms: number;
+}
+
+export interface OptimizationInsight {
+  severity: string;
+  title: string;
+  detail: string;
+  estimated_impact: string;
+}
+
+export interface AnalyticsOverviewResponse {
+  window_minutes: number;
+  active_config: Record<string, string | number | boolean>;
+  summary: LatencySummary;
+  steps: PipelineStepStat[];
+  traces: QueryTracePoint[];
+  endpoints: EndpointStat[];
+  corpus: CorpusStats;
+  insights: OptimizationInsight[];
 }
 
 export interface QueryLogItem {

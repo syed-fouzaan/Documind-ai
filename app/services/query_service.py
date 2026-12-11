@@ -63,10 +63,15 @@ def _retrieve_and_fuse(
     settings: Settings,
     scoped_doc_ids: list[UUID] | None,
     emb_provider: EmbeddingProvider,
-) -> tuple[list[RetrievedChunk], float]:
-    """Execute hybrid vector + keyword retrieval and RRF fusion."""
+) -> tuple[list[RetrievedChunk], float, dict[str, float]]:
+    """Execute hybrid vector + keyword retrieval and RRF fusion with per-step timings."""
     ret_start = time.perf_counter()
+
+    t0 = time.perf_counter()
     query_vec = emb_provider.embed_query(question)
+    embed_query_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    t1 = time.perf_counter()
     vec_hits = vector_search(
         db=db,
         user_id=user.id,
@@ -74,6 +79,9 @@ def _retrieve_and_fuse(
         top_k=settings.vector_top_k,
         document_ids=scoped_doc_ids,
     )
+    vector_search_ms = round((time.perf_counter() - t1) * 1000.0, 2)
+
+    t2 = time.perf_counter()
     kw_fn = keyword_search_postgres_fts if settings.keyword_backend == "postgres_fts" else keyword_search_bm25
     kw_hits = kw_fn(
         db=db,
@@ -82,14 +90,25 @@ def _retrieve_and_fuse(
         top_k=settings.keyword_top_k,
         document_ids=scoped_doc_ids,
     )
+    keyword_search_ms = round((time.perf_counter() - t2) * 1000.0, 2)
+
+    t3 = time.perf_counter()
     fused_candidates = reciprocal_rank_fusion(
         vector_results=vec_hits,
         keyword_results=kw_hits,
         k=settings.rrf_k,
         limit=settings.reranker_input_k,
     )
+    fusion_ms = round((time.perf_counter() - t3) * 1000.0, 2)
+
     retrieval_latency_ms = round((time.perf_counter() - ret_start) * 1000.0, 2)
-    return fused_candidates, retrieval_latency_ms
+    timings = {
+        "embed_query_ms": embed_query_ms,
+        "vector_search_ms": vector_search_ms,
+        "keyword_search_ms": keyword_search_ms,
+        "fusion_ms": fusion_ms,
+    }
+    return fused_candidates, retrieval_latency_ms, timings
 
 
 def _apply_reranking(
@@ -123,9 +142,11 @@ def _finalize_and_log(
     retrieval_latency_ms: float,
     reranking_latency_ms: float,
     generation_latency_ms: float,
+    step_timings: dict[str, float],
     total_start: float,
 ) -> QueryResponse:
     """Validate citations, enforce refusal invariants, persist QueryLog, and build QueryResponse."""
+    post_start = time.perf_counter()
     citations = validate_citations(gen_output.raw_citations, final_chunks)
     status_val = gen_output.status
     answer_text = gen_output.answer
@@ -136,6 +157,13 @@ def _finalize_and_log(
         answer_text = INSUFFICIENT_CONTEXT_ANSWER
 
     total_latency_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
+    citation_db_ms = round((time.perf_counter() - post_start) * 1000.0, 2)
+    full_timings = {
+        **step_timings,
+        "reranking_ms": reranking_latency_ms,
+        "generation_ms": generation_latency_ms,
+        "citation_db_ms": citation_db_ms,
+    }
 
     log_row = QueryLog(
         request_id=request_id_ctx.get(),
@@ -153,6 +181,7 @@ def _finalize_and_log(
         reranking_latency_ms=reranking_latency_ms,
         generation_latency_ms=generation_latency_ms,
         total_latency_ms=total_latency_ms,
+        stage_timings_json=full_timings,
         error_status=None,
     )
     db.add(log_row)
@@ -168,6 +197,7 @@ def _finalize_and_log(
         reranking_latency_ms=reranking_latency_ms,
         generation_latency_ms=generation_latency_ms,
         total_latency_ms=total_latency_ms,
+        stage_timings=full_timings,
         retrieval_details=[
             RetrievalScoreDebug(
                 chunk_id=c.chunk_id,
@@ -202,7 +232,7 @@ def run_rag_query(
     gen_provider = llm_provider or get_llm_provider(settings)
     use_rerank = settings.reranker_enabled if rerank_override is None else rerank_override
 
-    fused_candidates, retrieval_latency_ms = _retrieve_and_fuse(
+    fused_candidates, retrieval_latency_ms, step_timings = _retrieve_and_fuse(
         db=db,
         user=user,
         question=question,
@@ -235,6 +265,7 @@ def run_rag_query(
         retrieval_latency_ms=retrieval_latency_ms,
         reranking_latency_ms=reranking_latency_ms,
         generation_latency_ms=generation_latency_ms,
+        step_timings=step_timings,
         total_start=total_start,
     )
 
@@ -264,7 +295,7 @@ def stream_rag_query(
 
     try:
         yield _sse_event("stage", {"stage": "retrieving"})
-        fused_candidates, retrieval_latency_ms = _retrieve_and_fuse(
+        fused_candidates, retrieval_latency_ms, step_timings = _retrieve_and_fuse(
             db=db,
             user=user,
             question=question,
@@ -300,6 +331,7 @@ def stream_rag_query(
             retrieval_latency_ms=retrieval_latency_ms,
             reranking_latency_ms=reranking_latency_ms,
             generation_latency_ms=generation_latency_ms,
+            step_timings=step_timings,
             total_start=total_start,
         )
 

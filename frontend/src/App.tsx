@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Loader2, Menu, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Activity, ArrowUp, Loader2, Menu, MessageSquare, SlidersHorizontal, Sparkles } from "lucide-react";
 import { AuthView } from "./components/AuthView";
 import { ChatMessage, type ConversationTurn } from "./components/ChatMessage";
 import { CitationDrawer } from "./components/CitationDrawer";
 import { Sidebar } from "./components/Sidebar";
+import { TelemetryDashboard } from "./components/TelemetryDashboard";
 import { api, setUnauthorizedHandler } from "./lib/api";
 import type { Citation, DocumentItem, QueryLogItem, User } from "./types/api";
 
@@ -22,6 +23,7 @@ export function App() {
   const [initializing, setInitializing] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
 
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem(THEME_STORAGE_KEY) === "dark");
+  const [activeView, setActiveView] = useState<"workspace" | "dashboard">("workspace");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -330,27 +332,64 @@ export function App() {
             >
               <Menu className="h-4 w-4" />
             </button>
-            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400 truncate">
+
+            <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 p-0.5 bg-zinc-100/80 dark:bg-zinc-900">
+              <button
+                type="button"
+                onClick={() => setActiveView("workspace")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  activeView === "workspace"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xs"
+                    : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>Workspace</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView("dashboard");
+                  setActiveCitation(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  activeView === "dashboard"
+                    ? "bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xs"
+                    : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                <span>Telemetry</span>
+              </button>
+            </div>
+
+            <span className="hidden sm:inline text-xs font-medium text-zinc-600 dark:text-zinc-400 truncate">
               Scope: <span className="text-zinc-900 dark:text-zinc-100">{scopeLabel}</span>
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setRerankEnabled((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-colors cursor-pointer ${
-              rerankEnabled
-                ? "border-zinc-900 dark:border-zinc-200 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
-                : "border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-            }`}
-            title="Toggle cross-encoder / lexical reranking stage"
-          >
-            <SlidersHorizontal className="h-3 w-3" />
-            <span>Rerank: {rerankEnabled ? "On" : "Off"}</span>
-          </button>
+          {activeView === "workspace" && (
+            <button
+              type="button"
+              onClick={() => setRerankEnabled((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition-colors cursor-pointer ${
+                rerankEnabled
+                  ? "border-zinc-900 dark:border-zinc-200 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900"
+                  : "border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+              }`}
+              title="Toggle cross-encoder / lexical reranking stage"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Rerank: {rerankEnabled ? "On" : "Off"}</span>
+            </button>
+          )}
         </header>
 
-        {/* Thread Area */}
+        {activeView === "dashboard" ? (
+          <TelemetryDashboard token={token} />
+        ) : (
+          <>
+            {/* Thread Area */}
         <main className="flex-1 overflow-y-auto px-4 sm:px-8">
           <div className="max-w-3xl mx-auto h-full flex flex-col">
             {turns.length === 0 && !asking ? (
@@ -470,6 +509,8 @@ export function App() {
             </p>
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* Right Citation Drawer */}

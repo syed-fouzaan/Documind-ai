@@ -148,6 +148,7 @@ class QueryLog(Base):
     reranking_latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     generation_latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     total_latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    stage_timings_json: Mapped[dict[str, float]] = mapped_column(JSON, nullable=False, default=dict)
     error_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
