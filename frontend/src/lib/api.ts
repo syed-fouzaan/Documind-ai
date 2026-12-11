@@ -30,6 +30,15 @@ export function setUnauthorizedHandler(handler: () => void): void {
 }
 
 async function parseError(response: Response): Promise<ApiError> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    return new ApiError(
+      `Backend API is not reachable at this URL (HTTP ${response.status}). Start the FastAPI backend locally or deploy it on Render/Railway and connect VITE_API_BASE_URL.`,
+      response.status,
+      "backend_unreachable",
+    );
+  }
+
   try {
     const data = (await response.json()) as {
       error?: { message?: string; code?: string };
